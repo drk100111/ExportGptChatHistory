@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="ChatGPT 내보내기 ZIP에서 선택한 대화를 Markdown으로 변환합니다." />
+    <meta name="theme-color" content="#f5f6f1" />
+    <link rel="icon" href="data:," />
+    <title>대화 아카이브 · ChatGPT Markdown 변환</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell header-content">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><span></span></span>
+          <span>대화 아카이브</span>
+        </div>
+        <span class="privacy"><span class="lock-icon" aria-hidden="true"></span>브라우저에서만 처리</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="intro">
+        <h1><span>ChatGPT 대화를</span> <span class="intro-format">Markdown으로</span></h1>
+        <p>내보내기 ZIP을 열고 필요한 대화만 Markdown으로 저장하세요.</p>
+      </div>
+
+      <div class="workspace">
+        <div class="settings">
+          <section class="card settings-card" aria-labelledby="archive-heading">
+            <h2 id="archive-heading">내보내기 파일</h2>
+            <div class="drop-zone" id="drop-zone">
+              <span class="drop-symbol" aria-hidden="true"><span class="tray-icon upload-icon"><span></span></span></span>
+              <p class="drop-title" id="drop-title">ZIP 파일을 여기에 놓으세요</p>
+              <p class="drop-detail" id="drop-detail" role="status">ChatGPT 내보내기 파일 (.zip)</p>
+              <input type="file" id="archive-input" accept=".zip,application/zip,application/x-zip-compressed" hidden />
+              <button type="button" class="button button-secondary" id="choose-file">파일 선택</button>
+            </div>
+            <p class="error-message" id="upload-error" role="alert" hidden></p>
+          </section>
+
+          <section class="card settings-card" aria-labelledby="dates-heading">
+            <div class="dates-heading">
+              <h2 id="dates-heading">변환 기간</h2>
+              <span class="time-zone">한국 시간 (KST)</span>
+            </div>
+            <div class="date-fields">
+              <label for="start-date">시작일
+                <input type="date" id="start-date" min="0001-01-01" max="9999-12-31" aria-describedby="date-hint date-error" />
+              </label>
+              <label for="end-date">종료일
+                <input type="date" id="end-date" min="0001-01-01" max="9999-12-31" aria-describedby="date-hint date-error" />
+              </label>
+            </div>
+            <div class="date-help">
+              <p id="date-hint">기간을 비워 두면 전체 메시지를 저장합니다.</p>
+              <button type="button" class="text-button" id="reset-dates" hidden>초기화</button>
+            </div>
+            <p class="error-message" id="date-error" role="alert" hidden></p>
+          </section>
+        </div>
+
+        <section class="card conversations" aria-labelledby="conversations-heading">
+          <div class="list-heading">
+            <h2 id="conversations-heading">대화 목록</h2>
+            <span class="count-badge" id="conversation-count" hidden></span>
+          </div>
+          <div class="list-toolbar" id="list-toolbar" hidden>
+            <label><input type="checkbox" id="select-all" />전체 선택</label>
+          </div>
+          <div class="list-body">
+            <div class="empty-state" id="empty-state">
+              <div class="empty-illustration" aria-hidden="true">
+                <span class="paper paper-back"></span>
+                <span class="paper paper-front"><span></span><span></span><span></span></span>
+              </div>
+              <p class="empty-title" id="empty-title">불러온 대화가 없습니다</p>
+              <p class="empty-detail" id="empty-detail">ZIP 파일을 열면 이곳에서 대화를 선택할 수 있어요.</p>
+            </div>
+            <ul class="conversation-list" id="conversation-list" role="list" hidden></ul>
+          </div>
+          <div class="results-footer">
+            <div class="selection-info">
+              <p id="selection-count" role="status">선택한 대화 0개</p>
+              <p class="export-status" id="export-status" role="status" hidden></p>
+            </div>
+            <button type="button" class="button button-primary" id="download" disabled>
+              <span class="tray-icon download-icon" aria-hidden="true"><span></span></span>
+              <span id="download-label">Markdown ZIP 다운로드</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
