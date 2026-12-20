@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter } from '@zip.js/zip.js'
 import { createMarkdownZip, readChatGptZip } from '../src/archive.ts'
+import { conversationJsonWriter } from '../src/conversation-stream.ts'
 import { createDateRange, filterMessages, readConversations, toMarkdown } from '../src/conversations.ts'
-import type { Message } from '../src/conversations.ts'
+import type { Conversation, Message } from '../src/conversations.ts'
 
 function exportedMessage(role: string, text: string, iso: string | null) {
   return {
@@ -159,6 +160,24 @@ test('reads unnumbered and all numbered JSON entries while skipping other ZIP fi
   assert.doesNotMatch(files['날짜 경계.md'], /시작 직전|다음 날 자정|시간이 없는 메시지/)
 })
 
+test('emits each conversation before the end of a JSON array split across UTF-8 chunks', async () => {
+  const conversations: Conversation[] = []
+  const writer = conversationJsonWriter((conversation) => conversations.push(conversation)).getWriter()
+  const text = '앞\uFEFF뒤 🟩 { \\ " ]'
+  const first = exportedConversation('첫 대화', [exportedMessage('user', text, null)])
+  const encoder = new TextEncoder()
+
+  for (const byte of encoder.encode(`\uFEFF[${JSON.stringify(first)}`)) {
+    await writer.write(Uint8Array.of(byte))
+  }
+  assert.equal(conversations.length, 1)
+  assert.equal(conversations[0].messages[0].text, text)
+
+  await writer.write(encoder.encode(`,${JSON.stringify(exportedConversation('두 번째 대화'))}]\n`))
+  await writer.close()
+  assert.deepEqual(conversations.map(({ title }) => title), ['첫 대화', '두 번째 대화'])
+})
+
 test('accepts archives that only have numbered files and explains missing or malformed data', async () => {
   const numberedOnly = await fixtureZip({ 'conversations-001.json': JSON.stringify([boundaryChat]) })
   assert.equal((await readChatGptZip(numberedOnly)).conversations.length, 1)
@@ -168,16 +187,29 @@ test('accepts archives that only have numbered files and explains missing or mal
 
   const invalidJson = await fixtureZip({ 'conversations-002.json': '{' })
   await assert.rejects(readChatGptZip(invalidJson), /conversations-002\.json/)
+
+  const truncatedJson = await fixtureZip({ 'conversations.json': `[${JSON.stringify(boundaryChat)}` })
+  await assert.rejects(readChatGptZip(truncatedJson), /conversations\.json/)
+
+  const trailingComma = await fixtureZip({ 'conversations.json': `[${JSON.stringify(boundaryChat)},]` })
+  await assert.rejects(readChatGptZip(trailingComma), /conversations\.json/)
+
+  const emptyArray = await fixtureZip({ 'conversations.json': ' [ ]\n' })
+  assert.deepEqual((await readChatGptZip(emptyArray)).conversations, [])
+
   await assert.rejects(readChatGptZip(new Blob(['not a zip'])), /ZIP 파일을 열 수 없습니다/)
 })
 
 test('writes UTF-8 Markdown to unique filenames without directory separators', async () => {
+  const text = `${'a'.repeat(65_535)}🟩 끝`
   const conversations = readConversations([
-    exportedConversation('한글/제목'),
+    exportedConversation('한글/제목', [exportedMessage('user', text, null)]),
     exportedConversation('한글\\제목'),
     exportedConversation('NUL.log'),
   ])
   const files = await unzipMarkdown(await createMarkdownZip(conversations))
   assert.deepEqual(Object.keys(files), ['한글-제목.md', '한글-제목 (2).md', '_NUL.log.md'])
-  for (const text of Object.values(files)) assert.match(text, /가짜 대화/)
+  assert(files['한글-제목.md'].endsWith(`${text}\n`))
+  assert.match(files['한글-제목 (2).md'], /가짜 대화/)
+  assert.match(files['_NUL.log.md'], /가짜 대화/)
 })
