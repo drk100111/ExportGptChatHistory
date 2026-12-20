@@ -123,34 +123,46 @@ function activeBranch(nodes: Map<string, JsonObject>, currentNode: unknown): Jso
 export function readConversations(value: unknown): Conversation[] {
   if (!Array.isArray(value)) throw new Error('대화 목록이 JSON 배열이어야 합니다.')
 
-  return value.map((record: unknown, index): Conversation => {
-    if (!isObject(record) || !isObject(record.mapping)) {
-      throw new Error(`${index + 1}번째 대화의 메시지 구조를 읽을 수 없습니다.`)
-    }
+  return value.map(readConversation)
+}
 
-    const title = typeof record.title === 'string' ? record.title.trim() : ''
-    const nodes = new Map<string, JsonObject>()
-    for (const [id, node] of Object.entries(record.mapping)) {
-      if (isObject(node)) nodes.set(id, node)
-    }
+export function readConversation(record: unknown, index: number): Conversation {
+  if (!isObject(record) || !isObject(record.mapping)) {
+    throw new Error(`${index + 1}번째 대화의 메시지 구조를 읽을 수 없습니다.`)
+  }
 
-    const branch = activeBranch(nodes, record.current_node)
-    const messages = Array.from(branch ?? nodes.values(), (node) => readMessage(node.message))
-      .filter((message) => message !== null)
-    if (!branch) {
-      messages.sort((first, second) => (first.timestamp ?? Number.MAX_VALUE) - (second.timestamp ?? Number.MAX_VALUE))
+  const title = typeof record.title === 'string' ? record.title.trim() : ''
+  const nodes = new Map<string, JsonObject>()
+  for (const [id, node] of Object.entries(record.mapping)) {
+    if (isObject(node)) nodes.set(id, node)
+  }
+
+  const branch = activeBranch(nodes, record.current_node)
+  const messages = Array.from(branch ?? nodes.values(), (node) => readMessage(node.message))
+    .filter((message) => message !== null)
+  if (!branch) {
+    messages.sort((first, second) => (first.timestamp ?? Number.MAX_VALUE) - (second.timestamp ?? Number.MAX_VALUE))
+  }
+  return { title: title || '제목 없는 대화', messages }
+}
+
+const markdownChunkSize = 64 * 1024
+
+export function* markdownChunks(conversation: Conversation): Generator<string> {
+  const title = conversation.title.replace(/\s+/g, ' ').replace(/[\\`*_\[\]<>#~&]/g, '\\$&')
+  yield `# ${title}\n`
+
+  for (const { role, timestamp, text } of conversation.messages) {
+    const speaker = role === 'user' ? '사용자' : 'ChatGPT'
+    const date = timestamp === null ? '' : ` · ${formatKstDate(timestamp)} ${timeFormatter.format(timestamp)} KST`
+    yield `\n## ${speaker}${date}\n\n`
+    for (let offset = 0; offset < text.length; offset += markdownChunkSize) {
+      yield text.slice(offset, offset + markdownChunkSize)
     }
-    return { title: title || '제목 없는 대화', messages }
-  })
+    yield '\n'
+  }
 }
 
 export function toMarkdown(conversation: Conversation): string {
-  const title = conversation.title.replace(/\s+/g, ' ').replace(/[\\`*_\[\]<>#~&]/g, '\\$&')
-  const sections = conversation.messages.map(({ role, timestamp, text }) => {
-    const speaker = role === 'user' ? '사용자' : 'ChatGPT'
-    const date = timestamp === null ? '' : ` · ${formatKstDate(timestamp)} ${timeFormatter.format(timestamp)} KST`
-    return `## ${speaker}${date}\n\n${text}`
-  })
-
-  return [`# ${title}`, ...sections].join('\n\n') + '\n'
+  return Array.from(markdownChunks(conversation)).join('')
 }

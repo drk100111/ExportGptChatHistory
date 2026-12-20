@@ -1,5 +1,6 @@
-import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter } from '@zip.js/zip.js'
-import { readConversations, toMarkdown } from './conversations.ts'
+import { BlobReader, BlobWriter, ZipReader, ZipWriter } from '@zip.js/zip.js'
+import { conversationJsonWriter } from './conversation-stream.ts'
+import { markdownChunks } from './conversations.ts'
 import type { Conversation } from './conversations.ts'
 
 const conversationFile = /^conversations(?:[-_]?(\d+))?\.json$/i
@@ -27,10 +28,8 @@ export async function readChatGptZip(file: Blob): Promise<{ conversations: Conve
     const conversations: Conversation[] = []
     for (const { entry } of jsonEntries) {
       try {
-        const text = await entry.getData(new TextWriter(), { checkSignature: true })
-        for (const conversation of readConversations(JSON.parse(text))) {
-          conversations.push(conversation)
-        }
+        const writer = conversationJsonWriter((conversation) => conversations.push(conversation))
+        await entry.getData(writer, { checkSignature: true })
       } catch (cause) {
         throw new Error(`“${basename(entry.filename)}” 파일의 대화 데이터를 읽을 수 없습니다.`, { cause })
       }
@@ -56,6 +55,17 @@ function markdownFilename(title: string, used: Set<string>): string {
   return filename
 }
 
+function markdownStream(conversation: Conversation): ReadableStream<Uint8Array> {
+  const chunks = markdownChunks(conversation)
+  return new ReadableStream<string>({
+    pull(controller) {
+      const next = chunks.next()
+      if (next.done) controller.close()
+      else controller.enqueue(next.value)
+    },
+  }).pipeThrough(new TextEncoderStream())
+}
+
 export async function createMarkdownZip(conversations: readonly Conversation[]): Promise<Blob> {
   if (!conversations.length) throw new Error('변환할 대화를 선택하세요.')
 
@@ -63,7 +73,7 @@ export async function createMarkdownZip(conversations: readonly Conversation[]):
   const usedFilenames = new Set<string>()
   for (const conversation of conversations) {
     const filename = markdownFilename(conversation.title, usedFilenames)
-    await zip.add(filename, new TextReader(toMarkdown(conversation)))
+    await zip.add(filename, markdownStream(conversation))
   }
   return await zip.close()
 }
